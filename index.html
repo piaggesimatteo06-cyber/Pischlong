@@ -1,0 +1,356 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e1116">
+<title>Molla</title>
+<style>
+  :root{--bg:#0e1116;--card:#171c24;--line:#262d38;--txt:#e8edf3;--mut:#8a96a6;--acc:#5ee6c0;--acc2:#4aa8ff;--bad:#ff7a7a}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overscroll-behavior:none}
+  body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+  .screen{display:none;height:100%;flex-direction:column;padding:14px 16px 16px;gap:12px;max-width:520px;margin:0 auto}
+  .screen.on{display:flex}
+  h1{font-size:20px;margin:6px 0 0;font-weight:650;letter-spacing:.2px}
+  p{margin:0;color:var(--mut);line-height:1.45;font-size:15px}
+  .stage{position:relative;flex:1;min-height:0;border-radius:22px;overflow:hidden;background:#000;border:1px solid var(--line)}
+  video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+  video.mirror{transform:scaleX(-1)}
+  .badge{position:absolute;left:12px;top:12px;padding:6px 11px;border-radius:99px;background:rgba(14,17,22,.72);backdrop-filter:blur(8px);font-size:13px}
+  .badge.ok{color:var(--acc)} .badge.no{color:var(--bad)}
+  .flip{position:absolute;right:12px;top:10px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(14,17,22,.72);color:var(--txt);font-size:19px;backdrop-filter:blur(8px)}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  .pct{font-size:34px;font-weight:700;font-variant-numeric:tabular-nums}
+  .pct small{font-size:16px;color:var(--mut);font-weight:500}
+  .meta{font-size:12.5px;color:var(--mut);font-variant-numeric:tabular-nums;text-align:right;line-height:1.35}
+  .bar{height:8px;border-radius:99px;background:var(--line);overflow:hidden}
+  .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc2),var(--acc));border-radius:99px;transition:width .08s linear}
+  canvas#spring{width:100%;height:64px;display:block}
+  button.btn{appearance:none;border:0;border-radius:16px;padding:15px 16px;font-size:17px;font-weight:650;color:#04110d;background:var(--acc);width:100%}
+  button.btn:disabled{background:var(--line);color:var(--mut)}
+  button.btn.sec{background:transparent;color:var(--txt);border:1px solid var(--line);font-weight:550;font-size:15px;padding:12px}
+  .links{display:flex;justify-content:space-between;gap:10px}
+  .links button{background:none;border:0;color:var(--mut);font-size:13.5px;padding:6px 2px}
+  .set{display:none;gap:6px;flex-direction:column;font-size:13px;color:var(--mut)}
+  .set.on{display:flex}
+  input[type=range]{width:100%;accent-color:var(--acc)}
+  .thumb{width:68px;height:84px;border-radius:12px;object-fit:cover;border:1px solid var(--line)}
+  .err{color:var(--bad);font-size:14px;min-height:18px}
+  .center{margin:auto 0;display:flex;flex-direction:column;gap:16px}
+  input[type=file]{display:none}
+</style>
+</head>
+<body>
+
+<!-- Schermata 1: scelta dello standard -->
+<section id="setup" class="screen">
+  <div class="center">
+    <h1>Scegli lo standard</h1>
+    <p>Carica la foto del volto che farà da riferimento (la più frontale e nitida possibile). Viene elaborata solo sul tuo telefono e non viene inviata a nessun server.</p>
+    <label class="btn" style="display:block;text-align:center;border-radius:16px;padding:15px 16px;font-size:17px;font-weight:650;color:#04110d;background:var(--acc)" for="file">Scegli la foto standard</label>
+    <input id="file" type="file" accept="image/*">
+    <div class="err" id="setupErr"></div>
+    <p id="setupLoad">Carico il modello…</p>
+  </div>
+</section>
+
+<!-- Schermata 2: scansione -->
+<section id="app" class="screen">
+  <div class="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <div id="badge" class="badge no">Cerco un volto…</div>
+    <button id="flip" class="flip" aria-label="Cambia fotocamera">⟲</button>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <div class="pct"><span id="pct">–</span><small> somiglianza</small></div>
+      <div class="meta" id="meta">molla: –</div>
+    </div>
+    <div class="bar"><i id="barfill"></i></div>
+    <canvas id="spring"></canvas>
+    <button id="play" class="btn" disabled>Associa il suono</button>
+    <button id="std" class="btn sec">Ascolta lo standard</button>
+    <div class="set" id="set">
+      <label>Sensibilità: <span id="sensv"></span><input id="sens" type="range" min="0.02" max="0.16" step="0.002"></label>
+      <div id="dbg"></div>
+    </div>
+    <div class="links">
+      <button id="cfg">Impostazioni</button>
+      <button id="reset">Cambia standard</button>
+    </div>
+    <div class="err" id="appErr"></div>
+  </div>
+</section>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const WASM  = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const $ = id => document.getElementById(id);
+
+/* ============ FEATURE DEL VOLTO ============ */
+// Punti stabili della mesh (occhi, sopracciglia, naso, bocca, mascella, guance)
+const IDX = [33,133,362,263,168,6,1,4,10,152,234,454,61,291,13,14,0,17,70,105,107,336,334,300,159,145,386,374,58,288,172,397,129,358,205,425];
+const POS = new Map(IDX.map((v,i)=>[v,i]));
+// Coppie speculari (destra, sinistra del soggetto) per misurare le simmetrie
+const MIR = [[33,263],[133,362],[61,291],[234,454],[129,358],[70,300],[105,334],[107,336],[159,386],[145,374],[58,288],[172,397],[205,425]];
+const nPairs = IDX.length*(IDX.length-1)/2;
+const WEIGHTS = new Float32Array(nPairs + MIR.length*3);
+WEIGHTS.fill(1,0,nPairs); WEIGHTS.fill(3,nPairs);   // le asimmetrie pesano di più
+const WSUM = WEIGHTS.reduce((a,b)=>a+b,0);
+
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const nrm=a=>Math.hypot(a[0],a[1],a[2]);
+
+// Vettore di tratti invariante a posizione, scala e rotazione della testa
+function features(lm, W, H){
+  const P = IDX.map(i=>{const p=lm[i];return [p.x*W,p.y*H,p.z*W];});
+  const g = i=>P[POS.get(i)];
+  const eR=g(33), eL=g(263);
+  const s = nrm(sub(eL,eR));
+  const ex = sub(eL,eR).map(v=>v/s);
+  let ey = sub(g(152),g(10));
+  const k = dot(ey,ex);
+  ey = [ey[0]-k*ex[0],ey[1]-k*ex[1],ey[2]-k*ex[2]];
+  const ny = nrm(ey); ey = ey.map(v=>v/ny);
+  const o = [(eR[0]+eL[0])/2,(eR[1]+eL[1])/2,(eR[2]+eL[2])/2];
+  const loc = p=>{const d=sub(p,o);return [dot(d,ex)/s,dot(d,ey)/s,0];};
+  // la z locale: terzo asse
+  const ez=[ex[1]*ey[2]-ex[2]*ey[1], ex[2]*ey[0]-ex[0]*ey[2], ex[0]*ey[1]-ex[1]*ey[0]];
+  const loc3 = p=>{const d=sub(p,o);return [dot(d,ex)/s,dot(d,ey)/s,dot(d,ez)/s];};
+  const f = new Float32Array(WEIGHTS.length);
+  let n=0;
+  for(let i=0;i<P.length;i++) for(let j=i+1;j<P.length;j++) f[n++] = nrm(sub(P[i],P[j]))/s;
+  for(const [r,l] of MIR){
+    const a=loc3(g(r)), b=loc3(g(l));
+    f[n++] = a[0]+b[0];        // scostamento laterale rispetto alla linea mediana
+    f[n++] = a[1]-b[1];        // dislivello verticale
+    f[n++] = 0.5*(a[2]-b[2]);  // profondità
+  }
+  return f;
+}
+function distance(a,b){
+  let acc=0;
+  for(let i=0;i<a.length;i++){const d=a[i]-b[i];acc+=WEIGHTS[i]*d*d;}
+  return Math.sqrt(acc/WSUM);
+}
+
+/* ============ MODELLO ============ */
+let landmarker=null;
+async function loadModel(){
+  const fileset = await FilesetResolver.forVisionTasks(WASM);
+  const opts = d=>({baseOptions:{modelAssetPath:MODEL,delegate:d},runningMode:"VIDEO",numFaces:1,minFaceDetectionConfidence:.5,minTrackingConfidence:.5});
+  try{ landmarker = await FaceLandmarker.createFromOptions(fileset,opts("GPU")); }
+  catch(e){ landmarker = await FaceLandmarker.createFromOptions(fileset,opts("CPU")); }
+}
+
+/* ============ STANDARD ============ */
+let stdFeat = null;
+try{ const s=localStorage.getItem("stdFeat"); if(s) stdFeat=Float32Array.from(JSON.parse(s)); }catch(e){}
+if(stdFeat && stdFeat.length!==WEIGHTS.length) stdFeat=null;
+
+async function featuresFromPhoto(file){
+  const img = new Image();
+  img.src = URL.createObjectURL(file);
+  await img.decode();
+  await landmarker.setOptions({runningMode:"IMAGE"});
+  let found=null, W=0, H=0, cvs=null;
+  // prova: foto intera, poi ritagli centrali sempre più stretti (utile se il volto è piccolo)
+  for(const frac of [1,.6,.4]){
+    const sw=img.naturalWidth*frac, sh=img.naturalHeight*frac;
+    const sx=(img.naturalWidth-sw)/2, sy=(img.naturalHeight-sh)/2;
+    const k=Math.min(1,1024/Math.max(sw,sh));
+    cvs=document.createElement("canvas"); cvs.width=Math.round(sw*k); cvs.height=Math.round(sh*k);
+    cvs.getContext("2d").drawImage(img,sx,sy,sw,sh,0,0,cvs.width,cvs.height);
+    const r=landmarker.detect(cvs);
+    if(r.faceLandmarks.length){found=r.faceLandmarks[0];W=cvs.width;H=cvs.height;break;}
+  }
+  await landmarker.setOptions({runningMode:"VIDEO"});
+  URL.revokeObjectURL(img.src);
+  if(!found) return null;
+  return features(found,W,H);
+}
+
+/* ============ CAMERA ============ */
+const video=$("video"); let facing="user", stream=null;
+async function startCam(){
+  $("appErr").textContent="";
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:facing},width:{ideal:640},height:{ideal:480}},audio:false});
+    video.srcObject=stream; await video.play();
+    video.classList.toggle("mirror",facing==="user");
+  }catch(e){ $("appErr").textContent="Fotocamera non disponibile: consenti l'accesso in Safari (Impostazioni del sito)."; }
+}
+
+/* ============ SIMILARITÀ ============ */
+let d0 = parseFloat(localStorage.getItem("d0")||"0.06");   // distanza a cui la somiglianza scende al 50%
+let dS=null, lastSeen=0, sim=null, lastVT=-1;
+const simFromD = d => Math.exp(-Math.pow(d/d0,2)*Math.LN2);
+
+/* ============ SINTESI DELLA MOLLA ============ */
+const F_STD=40, F_MAX=1500;   // Hz: fondamentale della molla standard (lunga e pesante) e della più corta/leggera
+const T_STD=7.0, T_MIN=0.55;  // s: durata della risonanza
+let ac=null, master=null, noiseBuf=null;
+function audioInit(){
+  if(ac) return;
+  try{ if(navigator.audioSession) navigator.audioSession.type="playback"; }catch(e){}
+  ac = new (window.AudioContext||window.webkitAudioContext)();
+  const comp=ac.createDynamicsCompressor(); comp.threshold.value=-14; comp.ratio.value=6;
+  master=ac.createGain(); master.gain.value=.9; master.connect(comp); comp.connect(ac.destination);
+  noiseBuf=ac.createBuffer(1,ac.sampleRate*.12,ac.sampleRate);
+  const d=noiseBuf.getChannelData(0); for(let i=0;i<d.length;i++) d[i]=Math.random()*2-1;
+}
+// s ∈ [0,1]: 1 = identico allo standard (molla più pesante in assoluto), 0 = volto molto diverso (molla cortissima e leggera)
+function springParams(s){
+  s=Math.min(1,Math.max(0,s));
+  const u=1-s;
+  return { f0:F_STD*Math.pow(F_MAX/F_STD,u), T:T_STD*Math.pow(T_MIN/T_STD,u), u };
+}
+function playSpring(s){
+  audioInit(); if(ac.state!=="running") ac.resume();
+  const {f0,T,u}=springParams(s);
+  const t0=ac.currentTime+.03;
+  const B=.0003*(1+8*u);                          // rigidità → leggera inarmonicità
+  const chirp=2.4*(1-u)+.35*u;                    // "pew" discendente tipico delle molle lunghe
+  const tau=.9*(1-u)+.07*u;                       // durata del glissando
+  const lfo=ac.createOscillator(); lfo.frequency.value=2.2+4*u;
+  const lfoG=ac.createGain(); lfoG.gain.value=6+10*u;   // cents di vibrato
+  lfo.connect(lfoG); lfo.start(t0); lfo.stop(t0+T*1.3+.2);
+  const parts=[]; let sum=0;
+  for(let k=1;k<=20;k++){
+    const fk=f0*k*Math.sqrt(1+B*k*k);
+    if(fk>9000) break;
+    const comp=Math.max(.04,Math.min(1,Math.pow(fk/170,.9)));   // compensa gli speaker che non rendono i bassi
+    const a=comp/Math.pow(k,.9);
+    parts.push({k,fk,a,dec:Math.max(.12,T/(1+.28*(k-1)))}); sum+=a;
+  }
+  for(const p of parts){
+    const o=ac.createOscillator(); o.type="sine";
+    const g=ac.createGain();
+    const jitter=1+(Math.random()-.5)*.003;
+    o.frequency.setValueAtTime(p.fk*jitter*(1+chirp),t0);
+    o.frequency.exponentialRampToValueAtTime(p.fk*jitter,t0+Math.max(.03,tau/(1+.12*(p.k-1))));
+    lfoG.connect(o.detune);
+    const peak=.85*p.a/sum;
+    g.gain.setValueAtTime(0,t0);
+    g.gain.linearRampToValueAtTime(peak,t0+.004);
+    g.gain.exponentialRampToValueAtTime(.00008,t0+p.dec);
+    o.connect(g); g.connect(master);
+    o.start(t0); o.stop(t0+p.dec+.1);
+  }
+  // colpo iniziale
+  const ns=ac.createBufferSource(); ns.buffer=noiseBuf;
+  const bp=ac.createBiquadFilter(); bp.type="bandpass"; bp.frequency.value=Math.min(6000,Math.max(250,f0*6)); bp.Q.value=1.2;
+  const ng=ac.createGain(); ng.gain.setValueAtTime(.22,t0); ng.gain.exponentialRampToValueAtTime(.0005,t0+.09);
+  ns.connect(bp); bp.connect(ng); ng.connect(master); ns.start(t0);
+  anim.start=performance.now(); anim.T=T; anim.s=s;
+}
+
+/* ============ GRAFICA DELLA MOLLA ============ */
+const anim={start:-1e9,T:1,s:.5};
+const sc=$("spring"); const sg=sc.getContext("2d");
+function drawSpring(now,sPrev){
+  const dpr=window.devicePixelRatio||1, cw=sc.clientWidth, ch=sc.clientHeight;
+  if(sc.width!==cw*dpr){sc.width=cw*dpr;sc.height=ch*dpr;}
+  const W=sc.width,H=sc.height; sg.clearRect(0,0,W,H);
+  const playing=(now-anim.start)/1000<anim.T*1.1;
+  const s=playing?anim.s:sPrev;
+  const t=(now-anim.start)/1000;
+  const env=playing?Math.exp(-t/(anim.T*.35)):0;
+  const coils=8+30*s, amp=H*(.2+.22*s), lw=(1.2+3.4*s)*dpr, rate=1.2+3.5*(1-s), N=700, pad=10*dpr;
+  sg.lineWidth=lw; sg.lineCap="round"; sg.strokeStyle=sg.createLinearGradient(0,0,W,0);
+  const gr=sg.createLinearGradient(0,0,W,0); gr.addColorStop(0,"#4aa8ff"); gr.addColorStop(1,"#5ee6c0"); sg.strokeStyle=gr;
+  sg.beginPath();
+  for(let i=0;i<=N;i++){
+    const u=i/N;
+    const x=pad+u*(W-2*pad)+env*7*dpr*Math.sin(2*Math.PI*rate*t-9*u);
+    const y=H/2+amp*(1+.12*env*Math.sin(2*Math.PI*rate*t-9*u))*Math.sin(2*Math.PI*coils*u);
+    i?sg.lineTo(x,y):sg.moveTo(x,y);
+  }
+  sg.stroke();
+}
+
+/* ============ CICLO PRINCIPALE ============ */
+function ui(){
+  if(sim==null){
+    $("pct").textContent="–"; $("barfill").style.width="0%"; $("meta").textContent="molla: –";
+    $("badge").textContent="Cerco un volto…"; $("badge").className="badge no"; $("play").disabled=true;
+  }else{
+    const p=springParams(sim);
+    $("pct").textContent=Math.round(sim*100)+"%";
+    $("barfill").style.width=(sim*100).toFixed(1)+"%";
+    $("meta").innerHTML="f₀ "+p.f0.toFixed(1)+" Hz<br>risonanza "+p.T.toFixed(1)+" s";
+    $("badge").textContent="Volto rilevato"; $("badge").className="badge ok"; $("play").disabled=false;
+  }
+  $("dbg").textContent = dS==null?"":"distanza grezza: "+dS.toFixed(4)+"  (d₀ = "+d0.toFixed(3)+")";
+}
+let uiTick=0;
+function loop(now){
+  requestAnimationFrame(loop);
+  if(landmarker && stdFeat && video.readyState>=2 && video.currentTime!==lastVT && $("app").classList.contains("on")){
+    lastVT=video.currentTime;
+    const r=landmarker.detectForVideo(video,now);
+    if(r.faceLandmarks.length){
+      const f=features(r.faceLandmarks[0],video.videoWidth,video.videoHeight);
+      const d=distance(f,stdFeat);
+      dS = dS==null? d : dS*.72+d*.28;
+      lastSeen=now;
+    }else if(now-lastSeen>450){ dS=null; }
+    sim = dS==null? null : Math.min(1,simFromD(dS));
+    if(now-uiTick>60){uiTick=now;ui();}
+  }
+  drawSpring(now, sim==null?.5:sim);
+}
+
+/* ============ EVENTI ============ */
+function show(id){ $("setup").classList.toggle("on",id==="setup"); $("app").classList.toggle("on",id==="app"); }
+
+$("file").addEventListener("change",async e=>{
+  const file=e.target.files[0]; if(!file) return;
+  $("setupErr").textContent=""; $("setupLoad").textContent="Analizzo la foto…";
+  try{
+    if(!landmarker) await loadModel();
+    const f=await featuresFromPhoto(file);
+    if(!f){ $("setupErr").textContent="Non trovo un volto. Prova con una foto più ravvicinata e frontale."; $("setupLoad").textContent=""; return; }
+    stdFeat=f; localStorage.setItem("stdFeat",JSON.stringify(Array.from(f)));
+    $("setupLoad").textContent=""; enterApp();
+  }catch(err){ $("setupErr").textContent="Errore: "+err.message; $("setupLoad").textContent=""; }
+  e.target.value="";
+});
+
+$("play").addEventListener("click",()=>{ if(sim!=null) playSpring(sim); });   // il suono parte solo qui
+$("std").addEventListener("click",()=>playSpring(1));
+$("flip").addEventListener("click",()=>{ facing=facing==="user"?"environment":"user"; startCam(); });
+$("cfg").addEventListener("click",()=>$("set").classList.toggle("on"));
+$("reset").addEventListener("click",()=>{ localStorage.removeItem("stdFeat"); stdFeat=null; dS=null; sim=null; if(stream) stream.getTracks().forEach(t=>t.stop()); show("setup"); });
+$("sens").addEventListener("input",e=>{ d0=parseFloat(e.target.value); localStorage.setItem("d0",d0); $("sensv").textContent=d0.toFixed(3); });
+
+async function enterApp(){
+  show("app");
+  $("sens").value=d0; $("sensv").textContent=d0.toFixed(3);
+  await startCam();
+}
+
+(async()=>{
+  try{
+    await loadModel();
+    $("setupLoad").textContent="";
+    if(stdFeat) enterApp(); else show("setup");
+  }catch(e){
+    show("setup"); $("setupLoad").textContent=""; $("setupErr").textContent="Impossibile caricare il modello (serve la connessione internet).";
+  }
+})();
+show("setup");
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
